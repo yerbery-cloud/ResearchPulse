@@ -8,6 +8,7 @@ DB_PATH = "data/researchpulse.db"
 def save_to_database(articles):
     with sqlite3.connect(DB_PATH) as conn:
         cursor = conn.cursor()
+        cursor.execute("BEGIN IMMEDIATE")
 
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS articles (
@@ -27,7 +28,9 @@ def save_to_database(articles):
                 prompt_tokens INTEGER,
                 completion_tokens INTEGER,
                 total_tokens INTEGER,
-                ai_cost REAL
+                ai_cost REAL,
+                cache_hit_tokens INTEGER,
+                cache_miss_tokens INTEGER
             )
         """)
 
@@ -52,7 +55,7 @@ def save_to_database(articles):
             status TEXT,
             error TEXT,
 
-            output_summary TEXT
+            output_summary TEXT,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
     """)
@@ -78,6 +81,16 @@ def save_to_database(articles):
             REFERENCES benchmark_results(id)
     )
 """)
+        # Upgrade databases initialized by older versions without rewriting their rows.
+        for table, columns in (
+            ("articles", {"cache_hit_tokens": "INTEGER", "cache_miss_tokens": "INTEGER"}),
+            ("benchmark_results", {"created_at": "TIMESTAMP"}),
+        ):
+            existing_columns = {row[1] for row in cursor.execute(f"PRAGMA table_info({table})")}
+            for name, sql_type in columns.items():
+                if name not in existing_columns:
+                    cursor.execute(f"ALTER TABLE {table} ADD COLUMN {name} {sql_type}")
+
         for article in articles:
             cursor.execute("""
                 INSERT OR IGNORE INTO articles
@@ -200,9 +213,10 @@ def save_benchmark_result(
                 cost,
                 status,
                 error,
-                output_summary
+                output_summary,
+                created_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
         """,(
             article_id,
             provider,

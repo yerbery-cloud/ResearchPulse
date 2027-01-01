@@ -4,6 +4,54 @@ ResearchPulse is an AI-powered research intelligence pipeline for collecting, fi
 
 The project combines a practical research-paper workflow with local LLM inference and Efficient AI experiments, with a focus on inference efficiency, quantization, and reproducible benchmarking.
 
+## Local streaming serving
+
+ResearchPulse can send paper summaries to a local llama.cpp backend through a
+bounded FIFO gateway. The gateway exposes streaming `/v1/chat/completions`,
+separately records admission wait, and tags requests as interactive or
+background. llama.cpp owns the model and performs inference.
+
+Start the backend and gateway in separate terminals:
+
+```bash
+llama-server -m /path/to/qwen2.5-0.5b-instruct-q4_k_m.gguf \
+  --alias qwen-local --host 127.0.0.1 --port 8081 -t 6 -c 4096 -np 4 -ngl 0 \
+  --no-webui -sps 0
+```
+
+```bash
+python -m serving.gateway --backend http://127.0.0.1:8081 --port 8080 --slots 4
+```
+
+Run the paper pipeline with local summaries. Install `feedparser` and
+`requests` for the RSS collector. The gateway and benchmark use the Python
+standard library.
+
+```bash
+python main.py --backend local --summary-limit 3 --search inference
+python -m serving.benchmark --profile mixed --rate 1.3 --count 24 \
+  --output results/serving-smoke.json
+python -m unittest discover -s tests -p test_serving_baseline.py -v
+```
+
+The local backend does not require cloud credentials. The default DeepSeek
+workflow only needs its own provider settings. The gateway binds to loopback.
+
+### CPU serving baseline
+
+On an i5-13420H with six inference threads, Qwen2.5-0.5B-Instruct
+completed all **576 requests across 30 runs**. At 1.3 offered mixed requests/s,
+interactive P95 time to first content increased from 4.40 to 27.61 seconds
+for Q4_K_M and from 2.55 to 20.46 seconds for Q8_0, compared with the
+paired foreground-only trace. The foreground papers and arrivals were
+identical within each pair.
+
+![Interactive P95 TTFT and background batch completion](benchmarks/serving/results/cpu-serving.png)
+
+[Experiment protocol, limitations and reproduction commands](benchmarks/serving/README.md) ·
+[Per-run results](benchmarks/serving/results/cpu-summary.csv) ·
+[Raw per-request archive](benchmarks/serving/results/cpu-runs.json.gz)
+
 ## Overview
 
 ResearchPulse currently supports the following workflow:
@@ -267,7 +315,7 @@ Run the main pipeline from the project root:
 python main.py
 ```
 
-The exact behavior depends on the current configuration and available API credentials.
+This runs the default DeepSeek pipeline. The local streaming workflow is described above.
 
 ---
 
@@ -308,6 +356,7 @@ Completed:
 - PyTorch Dynamic INT8 experiments
 - llama.cpp Q8_0 benchmark
 - llama.cpp Q4_K_M benchmark
+- Local streaming gateway and mixed-workload CPU serving benchmark
 
 In progress:
 

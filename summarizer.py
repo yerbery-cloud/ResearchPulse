@@ -1,6 +1,7 @@
 import os
 import re
 import time
+from functools import lru_cache
 
 from dotenv import load_dotenv
 from openai import OpenAI
@@ -9,19 +10,16 @@ from openai import OpenAI
 load_dotenv()
 
 
-deepseek_client = OpenAI(
-    api_key=os.getenv("LLM_API_KEY"),
-    base_url=os.getenv("LLM_BASE_URL")
-)
-
-minimax_client = OpenAI(
-    api_key=os.getenv("MINIMAX_API_KEY"),
-    base_url=os.getenv("MINIMAX_BASE_URL")
-)
+PROVIDERS = {"deepseek": "LLM", "minimax": "MINIMAX"}
 
 
-deepseek_model = os.getenv("LLM_MODEL")
-minimax_model = os.getenv("MINIMAX_MODEL")
+@lru_cache(maxsize=2)
+def get_client(provider):
+    prefix = PROVIDERS[provider]
+    return OpenAI(
+        api_key=os.getenv(f"{prefix}_API_KEY"),
+        base_url=os.getenv(f"{prefix}_BASE_URL"),
+    ), os.getenv(f"{prefix}_MODEL")
 
 
 cache_hit_price = float(
@@ -62,15 +60,7 @@ def summarize_article(title, abstract, provider="deepseek"):
             "cost": None
         }
 
-    if provider == "deepseek":
-        client = deepseek_client
-        model = deepseek_model
-
-    elif provider == "minimax":
-        client = minimax_client
-        model = minimax_model
-
-    else:
+    if provider not in PROVIDERS:
         raise ValueError(f"Unknown provider: {provider}")
 
     prompt = f"""
@@ -95,7 +85,9 @@ Do not include reasoning or thinking process.
 
     start_time = time.perf_counter()
 
+    model = os.getenv(f"{PROVIDERS[provider]}_MODEL")
     try:
+        client, model = get_client(provider)
         response = client.chat.completions.create(
             model=model,
             messages=[
