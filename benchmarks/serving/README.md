@@ -1,5 +1,7 @@
 # Mixed-workload serving benchmark
 
+[Admission scheduling comparison](SCHEDULING.md) uses this workload and FIFO baseline.
+
 The benchmark pairs an interactive paper-summary workload with background summaries
 from a simulated RSS refresh. The FIFO gateway admits at most four in-flight
 requests. llama.cpp performs tokenization, prefill, continuous batching and decode.

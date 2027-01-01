@@ -38,7 +38,14 @@ def stream_chat(endpoint, payload, *, timeout, traffic_class):
     content = []
     usage = {}
     finished = False
+    telemetry = {}
     with urlopen(request, timeout=timeout) as response:
+        if policy := response.headers.get("X-Admission-Policy"):
+            telemetry = {
+                "admission_policy": policy,
+                "background_limit": int(response.headers["X-Background-Limit"]),
+                "active_background_at_admission": int(response.headers["X-Active-Background"]),
+            }
         queue_ms = response.headers.get("X-Queue-Ms")
         for data in sse_data(response):
             if data == "[DONE]":
@@ -60,6 +67,7 @@ def stream_chat(endpoint, payload, *, timeout, traffic_class):
     first_content_ms = (content_times[0] - started) * 1000
     return {
         "text": "".join(content),
+        **telemetry,
         "prompt_tokens": usage.get("prompt_tokens"),
         "output_tokens": usage.get("completion_tokens"),
         "ttft_ms": first_content_ms,

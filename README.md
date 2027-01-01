@@ -52,6 +52,28 @@ identical within each pair.
 [Per-run results](benchmarks/serving/results/cpu-summary.csv) ·
 [Raw per-request archive](benchmarks/serving/results/cpu-runs.json.gz)
 
+## Admission scheduling
+
+The gateway supports `--policy fifo`, `--policy priority` and
+`--policy dynamic`. FIFO is the default. Priority normally serves the
+interactive queue first and promotes aged background jobs. Dynamic applies
+the same ordering and reserves more backend slots for foreground traffic after
+interactive queue delay crosses a threshold. The gateway records the active
+policy and background limit on each successful admission.
+
+```bash
+python -m serving.gateway --backend http://127.0.0.1:8081 --slots 4 --policy dynamic
+python -m unittest discover -s tests -p 'test_scheduling.py' -v
+```
+
+The Q8_0 CPU experiment completed all 504 requests across 21 runs.
+Dynamic admission reduced interactive P95 TTFT by 17–45% across the five
+held-out comparisons, including the reverse-order replay. Combined goodput
+fell in all five. In the burst replay, interactive priority yielded
+0.169 SLO-compliant requests/s versus 0.080 under FIFO.
+
+[Scheduling experiment, raw traces and policy interface](benchmarks/serving/SCHEDULING.md)
+
 ## Overview
 
 ResearchPulse currently supports the following workflow:

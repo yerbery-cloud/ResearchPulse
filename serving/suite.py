@@ -43,20 +43,18 @@ def wait_ready(endpoint, *children):
     raise TimeoutError("server readiness timed out")
 
 
-def run_model(server, model, label, output, threads, port):
-    model_output = output / label
-    model_output.mkdir()
-    upstream_port = port + 1
-    endpoint = f"http://127.0.0.1:{port}"
-    server_args = [
+def cpu_server_args(threads, upstream_port):
+    return [
         "--alias", "qwen-local", "-t", str(threads), "-c", "4096", "-np", "4",
         "-ngl", "0", "--host", "127.0.0.1", "--port", str(upstream_port),
         "--no-webui", "-sps", "0",
     ]
-    gateway_args = ["--port", str(port), "--backend", f"http://127.0.0.1:{upstream_port}", "--slots", "4"]
+
+
+def cpu_environment(server, model, server_args, gateway_args):
     with model.open("rb") as file:
         digest = hashlib.file_digest(file, "sha256").hexdigest()
-    (model_output / "environment.json").write_text(json.dumps({
+    return {
         "llama_version": subprocess.check_output([str(server), "--version"], stderr=subprocess.STDOUT,
                                                  text=True).strip(),
         "weights": model.name, "weights_sha256": digest,
@@ -64,7 +62,25 @@ def run_model(server, model, label, output, threads, port):
         "cpu": next((line.split(":", 1)[1].strip() for line in Path("/proc/cpuinfo").read_text().splitlines()
                      if line.startswith("model name")), "unknown") if Path("/proc/cpuinfo").exists() else "unknown",
         "server_args": server_args, "gateway_args": gateway_args,
-    }, indent=2) + "\n")
+    }
+
+
+def warm_up(endpoint):
+    stream_chat(endpoint, {"model": "qwen-local", "messages": [
+        {"role": "user", "content": "List three colors."}],
+        "temperature": 0, "max_tokens": 8, "cache_prompt": False,
+    }, timeout=30, traffic_class="interactive")
+
+
+def run_model(server, model, label, output, threads, port):
+    model_output = output / label
+    model_output.mkdir()
+    upstream_port = port + 1
+    endpoint = f"http://127.0.0.1:{port}"
+    server_args = cpu_server_args(threads, upstream_port)
+    gateway_args = ["--port", str(port), "--backend", f"http://127.0.0.1:{upstream_port}", "--slots", "4"]
+    environment = cpu_environment(server, model, server_args, gateway_args)
+    (model_output / "environment.json").write_text(json.dumps(environment, indent=2) + "\n")
     with (
         process([str(server), "-m", str(model), *server_args], model_output / "llama.log") as engine,
         process([sys.executable, "-m", "serving.gateway", *gateway_args],
@@ -74,10 +90,7 @@ def run_model(server, model, label, output, threads, port):
 
         def run(name, *options):
             # The same unrelated warm-up request is excluded from each reported run.
-            stream_chat(endpoint, {"model": "qwen-local", "messages": [
-                {"role": "user", "content": "List three colors."}],
-                "temperature": 0, "max_tokens": 8, "cache_prompt": False,
-            }, timeout=30, traffic_class="interactive")
+            warm_up(endpoint)
             subprocess.run([
                 sys.executable, "-m", "serving.benchmark", "--endpoint", endpoint, *options,
                 "--output", str(model_output / f"{name}.json"),

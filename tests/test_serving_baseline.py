@@ -59,9 +59,9 @@ class QueueTests(unittest.TestCase):
                 child.start()
                 deadline = time.monotonic() + 0.5
                 with admission.changed:
-                    while len(admission.waiting) < index and time.monotonic() < deadline:
+                    while len(admission.waiting["interactive"]) < index and time.monotonic() < deadline:
                         admission.changed.wait(timeout=0.01)
-                    self.assertEqual(len(admission.waiting), index)
+                    self.assertEqual(len(admission.waiting["interactive"]), index)
             with self.assertRaises(QueueFull), admission.acquire():
                 self.fail("unexpected admission")
         for child in children:
@@ -86,7 +86,7 @@ class QueueTests(unittest.TestCase):
             child.start()
             self.assertTrue(expired.wait(timeout=1))
             child.join()
-            self.assertFalse(admission.waiting)
+            self.assertFalse(admission.waiting["interactive"])
         with admission.acquire():
             self.assertEqual(admission.active, 1)
 
